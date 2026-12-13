@@ -88,6 +88,10 @@ Time-based sensors (time in diaper, accidents today, streak, totals) update ever
 
 Only one DiapStash account can be configured per Home Assistant instance. Refresh tokens expire after 7 days without use; HA then shows a repair notice to re-authorise.
 
+## Diagnostics
+
+**Settings → Devices & Integrations → DiapStash → ⋮ → Download diagnostics** gives a file to attach to bug reports. Tokens, notes and tags are removed from it.
+
 ## Events
 
 Every newly logged accident fires a `diapstash_accident` event (once, on the first update that sees it) and appears in the logbook. Accidents that already existed when the integration was first set up are not announced. Announced accidents are remembered across restarts: accidents logged while HA was down are announced after it starts, if they were logged within the last 60 minutes. Event data: `id`, `type`, `when`, `precision_time`, `level`, `cause`, `cause_leak`, `location`, `position`, `linked_change_id`, `during_change`.

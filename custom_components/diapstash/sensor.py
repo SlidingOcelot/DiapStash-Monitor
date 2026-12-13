@@ -8,7 +8,8 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -21,7 +22,10 @@ from .const import (
     HISTORY_LENGTH,
     STREAK_BREAK_MINUTES,
 )
-from .coordinator import DiapStashCoordinator, _diaper_details, _parse_utc, accident_summary
+from .coordinator import DiapStashConfigEntry, DiapStashCoordinator, _diaper_details, _parse_utc, accident_summary
+
+# Coordinator-based: entities never poll on their own.
+PARALLEL_UPDATES = 0
 
 # Human-readable state strings for DiaperStateSensor.
 _STATE_NOT_WEARING = "not wearing"
@@ -36,14 +40,14 @@ _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: DiapStashConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up DiapStash sensors from a config entry.
 
     Binary sensors (Leak, Messy Overflow) are registered in binary_sensor.py.
     """
-    coordinator: DiapStashCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
     async_add_entities(
         [
             CurrentDiaperSensor(coordinator, entry),
@@ -104,12 +108,12 @@ class _DiapStashEntity(CoordinatorEntity[DiapStashCoordinator]):
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry, key: str) -> None:
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_{key}"
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, entry.entry_id)},
-            "name": "DiapStash",
-            "manufacturer": "DiapStash",
-            "entry_type": "service",
-        }
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="DiapStash",
+            manufacturer="DiapStash",
+            entry_type=DeviceEntryType.SERVICE,
+        )
 
     @property
     def _current_change(self) -> dict[str, Any] | None:
@@ -151,7 +155,7 @@ class CurrentDiaperSensor(_DiapStashEntity, SensorEntity):
     listed in wearing order, comma-separated.
     """
 
-    _attr_name = "Current Diaper"
+    _attr_translation_key = "current_diaper"
     _attr_icon = "mdi:account"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
@@ -202,7 +206,7 @@ class DiaperStateSensor(_DiapStashEntity, SensorEntity):
     state is computed from the accidents logged during the change instead.
     """
 
-    _attr_name = "Diaper State"
+    _attr_translation_key = "diaper_state"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry, "diaper_state")
@@ -232,7 +236,7 @@ class DiaperStateSensor(_DiapStashEntity, SensorEntity):
 class ChangeStartedSensor(_DiapStashEntity, SensorEntity):
     """When the current diaper was put on. Shown as relative time in the UI."""
 
-    _attr_name = "Change Started"
+    _attr_translation_key = "change_started"
     _attr_icon = "mdi:clock-start"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
@@ -253,7 +257,7 @@ class TimeInDiaperSensor(_MinuteTickEntity, SensorEntity):
     4 hours" (above 240).
     """
 
-    _attr_name = "Time in Diaper"
+    _attr_translation_key = "time_in_diaper"
     _attr_icon = "mdi:timer-sand"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
@@ -279,7 +283,7 @@ class ChangeAccidentsSensor(_MinuteTickEntity, SensorEntity):
     Toilet visits during the change are counted separately and not in the state.
     """
 
-    _attr_name = "Change Accidents"
+    _attr_translation_key = "change_accidents"
     _attr_icon = "mdi:format-list-numbered"
     _attr_native_unit_of_measurement = "accidents"
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -341,7 +345,7 @@ class _ChangeCountSensor(_DiapStashEntity, SensorEntity):
 
 
 class WetAccidentCountSensor(_ChangeCountSensor):
-    _attr_name = "Wet Accident Count"
+    _attr_translation_key = "wet_accident_count"
     _attr_icon = "mdi:water"
     _accident_type = "wetting"
 
@@ -350,7 +354,7 @@ class WetAccidentCountSensor(_ChangeCountSensor):
 
 
 class MessyAccidentCountSensor(_ChangeCountSensor):
-    _attr_name = "Messy Accident Count"
+    _attr_translation_key = "messy_accident_count"
     _attr_icon = "mdi:emoticon-poop"
     _accident_type = "mess"
 
@@ -382,7 +386,7 @@ class _PeakLevelSensor(_DiapStashEntity, SensorEntity):
 
 
 class PeakWetnessLevelSensor(_PeakLevelSensor):
-    _attr_name = "Peak Wetness Level"
+    _attr_translation_key = "peak_wetness_level"
     _attr_icon = "mdi:water-percent"
     _accident_type = "wetting"
 
@@ -391,7 +395,7 @@ class PeakWetnessLevelSensor(_PeakLevelSensor):
 
 
 class PeakMessyLevelSensor(_PeakLevelSensor):
-    _attr_name = "Peak Messy Level"
+    _attr_translation_key = "peak_messy_level"
     _attr_icon = "mdi:emoticon-poop"
     _accident_type = "mess"
 
@@ -417,7 +421,7 @@ class _LastOfTypeTimeSensor(_DiapStashEntity, SensorEntity):
 
 
 class LastWettingTimeSensor(_LastOfTypeTimeSensor):
-    _attr_name = "Last Wetting"
+    _attr_translation_key = "last_wetting_time"
     _attr_icon = "mdi:water-clock"
     _accident_type = "wetting"
 
@@ -426,7 +430,7 @@ class LastWettingTimeSensor(_LastOfTypeTimeSensor):
 
 
 class LastMessTimeSensor(_LastOfTypeTimeSensor):
-    _attr_name = "Last Mess"
+    _attr_translation_key = "last_mess_time"
     _attr_icon = "mdi:emoticon-poop-outline"
     _accident_type = "mess"
 
@@ -444,7 +448,7 @@ class LastAccidentSensor(_DiapStashEntity, SensorEntity):
     recent toilet visit is exposed in the last_toilet_visit attributes instead.
     """
 
-    _attr_name = "Last Accident"
+    _attr_translation_key = "last_accident"
     _attr_icon = "mdi:water-alert"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
@@ -478,7 +482,7 @@ class LastOutsideAccidentSensor(_DiapStashEntity, SensorEntity):
     no change is active). Toilet visits are not included.
     """
 
-    _attr_name = "Last Outside Accident"
+    _attr_translation_key = "last_outside_accident"
     _attr_icon = "mdi:alert-circle-outline"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
@@ -536,7 +540,7 @@ class _AccidentPeriodSensor(_MinuteTickEntity, SensorEntity):
 class AccidentsTodaySensor(_AccidentPeriodSensor):
     """Accidents since local midnight."""
 
-    _attr_name = "Accidents Today"
+    _attr_translation_key = "accidents_today"
     _attr_icon = "mdi:calendar-today"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
@@ -553,7 +557,7 @@ class AccidentsWeekSensor(_AccidentPeriodSensor):
     toilet visits included) for markdown cards and templates.
     """
 
-    _attr_name = "Accidents Last 7 Days"
+    _attr_translation_key = "accidents_7_days"
     _attr_icon = "mdi:history"
     _unrecorded_attributes = frozenset({"history"})
 
@@ -671,7 +675,7 @@ class TotalChangesSensor(_HistoryEntity, SensorEntity):
     The week/month/year counts are computed by DiapStash in UTC.
     """
 
-    _attr_name = "Total Changes"
+    _attr_translation_key = "total_changes"
     _attr_icon = "mdi:counter"
     _attr_native_unit_of_measurement = "changes"
     # TOTAL, not TOTAL_INCREASING: deleting a change (or the live estimate being
@@ -707,7 +711,7 @@ class TotalChangesSensor(_HistoryEntity, SensorEntity):
 class TotalDiapersSensor(_HistoryEntity, SensorEntity):
     """Number of diapers ever used (stacked diapers count individually)."""
 
-    _attr_name = "Total Diapers Used"
+    _attr_translation_key = "total_diapers"
     _attr_icon = "mdi:package-variant-closed"
     _attr_native_unit_of_measurement = "diapers"
     # TOTAL, not TOTAL_INCREASING: deleting a change (or the live estimate being
@@ -725,7 +729,7 @@ class TotalDiapersSensor(_HistoryEntity, SensorEntity):
 class TotalTimeInDiapersSensor(_HistoryEntity, _MinuteTickEntity, SensorEntity):
     """Total time ever spent in diapers, including the change being worn now."""
 
-    _attr_name = "Total Time in Diapers"
+    _attr_translation_key = "total_time_in_diapers"
     _attr_icon = "mdi:timer-outline"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.HOURS
@@ -753,7 +757,7 @@ class TotalTimeInDiapersSensor(_HistoryEntity, _MinuteTickEntity, SensorEntity):
 class AverageChangeDurationSensor(_HistoryEntity, SensorEntity):
     """Average time a diaper is worn, over all completed changes ever."""
 
-    _attr_name = "Average Change Duration"
+    _attr_translation_key = "average_change_duration"
     _attr_icon = "mdi:timer-cog-outline"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
@@ -777,7 +781,7 @@ class StreakSensor(_HistoryEntity, _MinuteTickEntity, SensorEntity):
     otherwise it starts a new one. Only real time in a diaper is counted.
     """
 
-    _attr_name = "Diaper Streak"
+    _attr_translation_key = "streak"
     _attr_icon = "mdi:fire"
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.HOURS
@@ -837,7 +841,7 @@ class StreakSensor(_HistoryEntity, _MinuteTickEntity, SensorEntity):
 class ChangesTodaySensor(_HistoryEntity, _MinuteTickEntity, SensorEntity):
     """Changes started since local midnight, including the one worn now."""
 
-    _attr_name = "Changes Today"
+    _attr_translation_key = "changes_today"
     _attr_icon = "mdi:calendar-check"
     _attr_native_unit_of_measurement = "changes"
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -878,7 +882,7 @@ class ChangeHistorySensor(_HistoryEntity, SensorEntity):
     'changes' attribute lists the most recent changes for markdown cards.
     """
 
-    _attr_name = f"Changes Last {CHANGE_HISTORY_DAYS} Days"
+    _attr_translation_key = "changes_30_days"
     _attr_icon = "mdi:chart-timeline-variant"
     _attr_native_unit_of_measurement = "changes"
     _attr_state_class = SensorStateClass.MEASUREMENT
@@ -953,7 +957,7 @@ class ChangeHistorySensor(_HistoryEntity, SensorEntity):
 class PreviousChangeSensor(_HistoryEntity, SensorEntity):
     """The most recent completed change: diaper(s) as state, details as attributes."""
 
-    _attr_name = "Previous Change"
+    _attr_translation_key = "previous_change"
     _attr_icon = "mdi:history"
 
     def __init__(self, coordinator: DiapStashCoordinator, entry: ConfigEntry) -> None:
@@ -983,7 +987,7 @@ class PreviousChangeSensor(_HistoryEntity, SensorEntity):
 class ApiQuotaSensor(_DiapStashEntity, SensorEntity):
     """API requests left in the current rate-limit window (diagnostic)."""
 
-    _attr_name = "API Requests Remaining"
+    _attr_translation_key = "api_requests_remaining"
     _attr_icon = "mdi:speedometer"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_native_unit_of_measurement = "requests"

@@ -114,6 +114,7 @@ class DiapStashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=entry,
             name=DOMAIN,
             update_interval=self.configured_interval,
         )
@@ -423,3 +424,7 @@ class DiapStashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if ids != self._seen_accident_ids:
             self._seen_accident_ids = ids
             await self._store.async_save({"ids": sorted(ids)})
+
+
+# Config entry carrying its coordinator in runtime_data.
+type DiapStashConfigEntry = ConfigEntry[DiapStashCoordinator]

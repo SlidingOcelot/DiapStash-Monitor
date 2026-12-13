@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_entry_oauth2_flow
@@ -9,21 +10,13 @@ from homeassistant.helpers.storage import Store
 
 from .api import DiapStashApiClient
 from .const import DOMAIN, STORAGE_VERSION
-from .coordinator import DiapStashCoordinator
+from .coordinator import DiapStashConfigEntry, DiapStashCoordinator
 
-# All HA platform types that this integration registers entities on.
-# Adding "binary_sensor" here causes HA to call async_setup_entry in binary_sensor.py
-# during integration load. Order does not matter — HA sets up platforms in parallel.
-PLATFORMS = ["sensor", "binary_sensor"]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up DiapStash from a config entry.
-
-    The coordinator is stored in hass.data keyed by entry_id so each platform's
-    async_setup_entry can retrieve it. We use hass.data rather than entry.runtime_data
-    because this integration targets HA versions that may not support runtime_data.
-    """
+async def async_setup_entry(hass: HomeAssistant, entry: DiapStashConfigEntry) -> bool:
+    """Set up DiapStash from a config entry; the coordinator goes in runtime_data."""
     # Resolve the OAuth2 implementation registered via application_credentials.
     # This provides the token URL, client id, and handles token refresh automatically.
     implementation = await config_entry_oauth2_flow.async_get_config_entry_implementation(
@@ -52,7 +45,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # immediately (e.g. auth error, network unreachable) rather than deferring it.
     await coordinator.async_config_entry_first_refresh()
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
+    entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Reload when the options (update interval) change so the coordinator picks up
     # the new interval immediately. The listener also fires whenever the OAuth session
@@ -61,7 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # which accidents were already announced.
     loaded_options = dict(entry.options)
 
-    async def _async_entry_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    async def _async_entry_updated(hass: HomeAssistant, entry: DiapStashConfigEntry) -> None:
         if dict(entry.options) != loaded_options:
             await hass.config_entries.async_reload(entry.entry_id)
 
@@ -74,9 +67,6 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.seen_accidents").async_remove()
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: DiapStashConfigEntry) -> bool:
     """Unload a DiapStash config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id)
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

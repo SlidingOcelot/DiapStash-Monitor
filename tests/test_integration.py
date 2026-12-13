@@ -21,7 +21,7 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
 
 
 def _coordinator(hass: HomeAssistant, entry: MockConfigEntry):
-    return hass.data[DOMAIN][entry.entry_id]
+    return entry.runtime_data
 
 
 def _state(hass: HomeAssistant, entity_id: str):
@@ -420,3 +420,98 @@ async def test_single_config_entry(hass: HomeAssistant, config_entry: MockConfig
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "single_instance_allowed"
+
+
+def _jwt(sub: str) -> str:
+    import jwt as pyjwt
+
+    return pyjwt.encode({"sub": sub, "iss": "https://account.diapstash.com"}, "k" * 32, algorithm="HS256")
+
+
+async def _run_reauth(hass, config_entry, aioclient_mock, hass_client_no_auth, sub: str):
+    """Drive a re-auth flow through the OAuth callback with a token for `sub`."""
+    from homeassistant.helpers import config_entry_oauth2_flow
+
+    from custom_components.diapstash.const import OAUTH_TOKEN_URL
+
+    result = await config_entry.start_reauth_flow(hass)
+    assert result["step_id"] == "reauth_confirm"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    if result["type"] is FlowResultType.FORM:  # pick_implementation
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"implementation": DOMAIN}
+        )
+    assert result["type"] is FlowResultType.EXTERNAL_STEP
+    state = config_entry_oauth2_flow._encode_jwt(
+        hass,
+        {"flow_id": result["flow_id"], "redirect_uri": "https://example.com/auth/external/callback"},
+    )
+    client = await hass_client_no_auth()
+    resp = await client.get(f"/auth/external/callback?code=abcd&state={state}")
+    assert resp.status == 200
+    aioclient_mock.post(
+        OAUTH_TOKEN_URL,
+        json={
+            "access_token": "new-access",
+            "refresh_token": "new-refresh",
+            "id_token": _jwt(sub),
+            "token_type": "Bearer",
+            "expires_in": 3600,
+        },
+    )
+    return await hass.config_entries.flow.async_configure(result["flow_id"])
+
+
+async def test_reauth_adopts_and_checks_account(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    aioclient_mock: AiohttpClientMocker,
+    hass_client_no_auth,
+    current_request_with_host,
+) -> None:
+    """A re-auth stores the account id; a later re-auth with another account is refused."""
+    mock_api(aioclient_mock, None, [])
+    await _setup(hass, config_entry)
+    assert config_entry.unique_id is None  # entry from before account ids were recorded
+
+    result = await _run_reauth(hass, config_entry, aioclient_mock, hass_client_no_auth, "user-1")
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reauth_successful"
+    assert config_entry.unique_id == "user-1"
+    assert config_entry.data["token"]["refresh_token"] == "new-refresh"
+    await hass.async_block_till_done()
+
+    aioclient_mock.clear_requests()
+    mock_api(aioclient_mock, None, [])
+    result = await _run_reauth(hass, config_entry, aioclient_mock, hass_client_no_auth, "user-2")
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "wrong_account"
+    assert config_entry.unique_id == "user-1"
+    assert config_entry.data["token"]["refresh_token"] == "new-refresh"
+
+
+async def test_diagnostics_redact_tokens(
+    hass: HomeAssistant, config_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Diagnostics contain the polling state but no tokens or notes."""
+    from custom_components.diapstash.diagnostics import async_get_config_entry_diagnostics
+
+    mock_api(aioclient_mock, make_change(ago(hours=1)), [])
+    await _setup(hass, config_entry)
+    diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    text = str(diag)
+    assert "access" not in diag["entry"]["data"]["token"].get("access_token", "**REDACTED**")
+    assert "'refresh'" not in text and "test note" not in text
+    assert diag["polling"]["ratelimit"]["remaining"] == 118
+    assert diag["data"]["wearing"] is True
+
+
+async def test_entity_names_from_translations(
+    hass: HomeAssistant, config_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Translated names keep the existing friendly names and entity ids."""
+    mock_api(aioclient_mock, None, [])
+    await _setup(hass, config_entry)
+    assert _state(hass, "sensor.diapstash_current_diaper").attributes["friendly_name"] == "DiapStash Current Diaper"
+    assert _state(hass, "sensor.diapstash_changes_last_30_days").attributes["friendly_name"] == "DiapStash Changes Last 30 Days"
+    assert _state(hass, "binary_sensor.diapstash_messy_overflow").attributes["friendly_name"] == "DiapStash Messy Overflow"

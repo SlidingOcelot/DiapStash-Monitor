@@ -4,9 +4,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import jwt
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, OptionsFlow
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import config_entry_oauth2_flow, selector
 
@@ -55,39 +56,62 @@ class DiapStashOAuth2FlowHandler(
         """
         return {"scope": " ".join(SCOPES), "prompt": "consent"}
 
-    async def async_step_reauth(self, entry_data: dict[str, Any]) -> dict[str, Any]:
+    async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:
         """Called automatically by HA when ConfigEntryAuthFailed is raised.
 
-        HA creates a new config flow with source=SOURCE_REAUTH and calls this method.
-        We show a confirmation form first so the user understands what is happening
+        Shows a confirmation form first so the user understands what is happening
         before the OAuth browser window opens.
         """
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        """Confirm dialog — clicking Submit opens the DiapStash authorization page."""
+    ) -> ConfigFlowResult:
+        """Confirm dialog - clicking Submit opens the DiapStash authorization page."""
         if user_input is None:
             return self.async_show_form(step_id="reauth_confirm")
-        # Proceed to the standard OAuth2 authorization flow.
         return await self.async_step_user()
 
-    async def async_oauth_create_entry(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Create the config entry or update the existing one when re-authenticating.
+    async def async_oauth_create_entry(self, data: dict[str, Any]) -> ConfigFlowResult:
+        """Create the entry, or update the existing one when re-authenticating.
 
-        During re-auth (source == SOURCE_REAUTH), we update the existing entry with
-        the new token data and reload it rather than creating a duplicate entry.
-        During initial setup, we create a fresh entry as normal.
+        The DiapStash account id (the token's subject) is the entry's unique id, so a
+        re-auth with a different account is refused instead of silently switching to
+        that account's data. Entries created before the id was recorded adopt it on
+        their next re-auth.
         """
-        if self.context.get("source") == SOURCE_REAUTH:
-            entry_id = self.context.get("entry_id")
-            existing = self.hass.config_entries.async_get_entry(entry_id)
-            if existing:
-                self.hass.config_entries.async_update_entry(existing, data=data)
-                await self.hass.config_entries.async_reload(existing.entry_id)
-                return self.async_abort(reason="reauth_successful")
+        account_id = _account_id(data.get("token", {}))
+        if self.source == SOURCE_REAUTH:
+            entry = self._get_reauth_entry()
+            if account_id and entry.unique_id and entry.unique_id != account_id:
+                return self.async_abort(reason="wrong_account")
+            return self.async_update_reload_and_abort(
+                entry, data=data, unique_id=account_id or entry.unique_id
+            )
+        if account_id:
+            await self.async_set_unique_id(account_id)
+            self._abort_if_unique_id_configured()
         return self.async_create_entry(title="DiapStash", data=data)
+
+
+def _account_id(token: dict[str, Any]) -> str | None:
+    """Return the DiapStash account id ('sub') from the token response, if present.
+
+    DiapStash grants openid implicitly, so the token response normally carries an ID
+    token; a JWT access token would work as well. The token was just received from
+    the token endpoint over TLS, so its signature is not re-verified here.
+    """
+    for key in ("id_token", "access_token"):
+        value = token.get(key)
+        if not isinstance(value, str) or value.count(".") != 2:
+            continue
+        try:
+            sub = jwt.decode(value, options={"verify_signature": False}).get("sub")
+        except jwt.PyJWTError:
+            continue
+        if sub:
+            return str(sub)
+    return None
 
 
 class DiapStashOptionsFlow(OptionsFlow):
@@ -99,7 +123,7 @@ class DiapStashOptionsFlow(OptionsFlow):
     remaining quota.
     """
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> dict[str, Any]:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(
                 data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}

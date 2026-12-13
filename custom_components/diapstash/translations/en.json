@@ -17,7 +17,8 @@
       "oauth_timeout": "Timeout resolving OAuth token.",
       "oauth_app_deletion_error": "Failed to delete app credentials.",
       "missing_configuration": "The integration is not configured. Please follow the documentation.",
-      "reauth_successful": "Re-authentication was successful."
+      "reauth_successful": "Re-authentication was successful.",
+      "wrong_account": "This is a different DiapStash account than the one set up. Sign in with the original account, or remove the integration and add it again."
     },
     "create_entry": {
       "default": "Successfully authenticated with DiapStash."
@@ -31,6 +32,90 @@
         "data": {
           "scan_interval": "Update interval (minutes)"
         }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "current_diaper": {
+        "name": "Current Diaper"
+      },
+      "diaper_state": {
+        "name": "Diaper State"
+      },
+      "change_started": {
+        "name": "Change Started"
+      },
+      "time_in_diaper": {
+        "name": "Time in Diaper"
+      },
+      "change_accidents": {
+        "name": "Change Accidents"
+      },
+      "wet_accident_count": {
+        "name": "Wet Accident Count"
+      },
+      "messy_accident_count": {
+        "name": "Messy Accident Count"
+      },
+      "peak_wetness_level": {
+        "name": "Peak Wetness Level"
+      },
+      "peak_messy_level": {
+        "name": "Peak Messy Level"
+      },
+      "last_wetting_time": {
+        "name": "Last Wetting"
+      },
+      "last_mess_time": {
+        "name": "Last Mess"
+      },
+      "last_accident": {
+        "name": "Last Accident"
+      },
+      "last_outside_accident": {
+        "name": "Last Outside Accident"
+      },
+      "accidents_today": {
+        "name": "Accidents Today"
+      },
+      "accidents_7_days": {
+        "name": "Accidents Last 7 Days"
+      },
+      "total_changes": {
+        "name": "Total Changes"
+      },
+      "total_diapers": {
+        "name": "Total Diapers Used"
+      },
+      "total_time_in_diapers": {
+        "name": "Total Time in Diapers"
+      },
+      "average_change_duration": {
+        "name": "Average Change Duration"
+      },
+      "streak": {
+        "name": "Diaper Streak"
+      },
+      "changes_today": {
+        "name": "Changes Today"
+      },
+      "changes_30_days": {
+        "name": "Changes Last 30 Days"
+      },
+      "previous_change": {
+        "name": "Previous Change"
+      },
+      "api_requests_remaining": {
+        "name": "API Requests Remaining"
+      }
+    },
+    "binary_sensor": {
+      "leak": {
+        "name": "Leak"
+      },
+      "messy_overflow": {
+        "name": "Messy Overflow"
       }
     }
   }

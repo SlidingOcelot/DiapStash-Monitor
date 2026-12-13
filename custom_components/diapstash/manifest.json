@@ -1,13 +1,18 @@
 {
   "domain": "diapstash",
   "name": "DiapStash",
-  "version": "0.3.0",
-  "documentation": "https://github.com/SlidingOcelot/DiapStash-Monitor",
-  "issue_tracker": "https://github.com/SlidingOcelot/DiapStash-Monitor/issues",
-  "codeowners": ["@SlidingOcelot"],
-  "requirements": [],
-  "dependencies": ["application_credentials"],
+  "codeowners": [
+    "@SlidingOcelot"
+  ],
   "config_flow": true,
+  "dependencies": [
+    "application_credentials"
+  ],
+  "documentation": "https://github.com/SlidingOcelot/DiapStash-Monitor",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/SlidingOcelot/DiapStash-Monitor/issues",
+  "requirements": [],
   "single_config_entry": true,
-  "iot_class": "cloud_polling"
+  "version": "0.3.1"
 }
