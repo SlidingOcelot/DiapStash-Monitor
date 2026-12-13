@@ -37,6 +37,7 @@ async def async_get_config_entry_diagnostics(
             "options": dict(entry.options),
             "has_account_id": entry.unique_id is not None,
             "token_type": token.get("token_type"),
+            "uses_dpop": coordinator.uses_dpop,
             "token_expires_at": token.get("expires_at"),
         },
         "polling": {

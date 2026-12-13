@@ -86,7 +86,13 @@ The statistics and change history take 3 more requests, but only when a change s
 
 Time-based sensors (time in diaper, accidents today, streak, totals) update every minute without extra API requests.
 
-Only one DiapStash account can be configured per Home Assistant instance. Refresh tokens expire after 7 days without use; HA then shows a repair notice to re-authorise.
+Only one DiapStash account can be configured per Home Assistant instance.
+
+### Staying signed in (DPoP)
+
+The integration binds its tokens to a key pair kept by Home Assistant ([DPoP](https://docs.diapstash.com/api/authentication#dpop-sender-constrained-tokens)). DiapStash then extends the authorization on every token refresh, for up to about a year from sign-in, so re-authorizing is rarely needed. A stolen token is also useless without the key. Installations set up before v0.4.0 switch over automatically at their next token refresh; if DiapStash does not accept that, they switch at the next sign-in.
+
+`sensor.diapstash_api_requests_remaining` shows the method in use in its `auth` attribute (`DPoP` or `Bearer`). If HA is left without a connection for 7 days, the refresh token expires and HA shows a repair notice to re-authorize.
 
 ## Diagnostics
 

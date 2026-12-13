@@ -7,8 +7,10 @@ from typing import Any
 import aiohttp
 
 from homeassistant.helpers import config_entry_oauth2_flow
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import ACCIDENT_FETCH_SIZE, API_BASE_URL
+from .dpop import is_dpop_token, make_proof
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,8 +50,8 @@ class DiapStashRateLimitError(Exception):
 class DiapStashApiClient:
     """Thin wrapper around the DiapStash REST API.
 
-    All requests are authenticated via the HA OAuth2 session (token refresh is
-    handled transparently by OAuth2Session.async_request). The DS-API-CLIENT-ID
+    Tokens come from the HA OAuth2 session, which refreshes them when needed;
+    requests carry a DPoP proof when the token is DPoP-bound. The DS-API-CLIENT-ID
     header is required by the DiapStash API on every request alongside the Bearer
     token — it identifies which registered OAuth client is making the call.
     """
@@ -93,11 +95,21 @@ class DiapStashApiClient:
           - The remaining quota is recorded on every response so the coordinator can
             stretch the poll interval before the quota runs out.
         """
-        resp = await self._session.async_request(
-            "GET",
-            f"{API_BASE_URL}{path}",
-            params=params,
-            headers={"DS-API-CLIENT-ID": self._client_id},
+        # Refresh the token first if needed, then authenticate with DPoP (token
+        # bound to our key: "DPoP" scheme plus a proof per request) or Bearer.
+        await self._session.async_ensure_token_valid()
+        token = self._session.token
+        url = f"{API_BASE_URL}{path}"
+        headers = {"DS-API-CLIENT-ID": self._client_id}
+        if is_dpop_token(token):
+            headers["Authorization"] = f"DPoP {token['access_token']}"
+            headers["DPoP"] = make_proof(
+                token["dpop_jwk"], "GET", url, access_token=token["access_token"]
+            )
+        else:
+            headers["Authorization"] = f"Bearer {token['access_token']}"
+        resp = await async_get_clientsession(self._session.hass).get(
+            url, params=params, headers=headers
         )
         self._record_ratelimit(resp.headers)
 
@@ -166,3 +178,8 @@ class DiapStashApiClient:
             params={"size": size, "sort": "startTime,desc", "startTime.gte": since},
         )
         return data.get("data", [])
+
+    @property
+    def uses_dpop(self) -> bool:
+        """True when requests are authenticated with a DPoP-bound token."""
+        return is_dpop_token(self._session.token)

@@ -159,6 +159,11 @@ class DiapStashCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Latest rate-limit state reported by the API (remaining, reset, limit)."""
         return self._client.ratelimit
 
+    @property
+    def uses_dpop(self) -> bool:
+        """True when the API is called with a DPoP-bound token."""
+        return self._client.uses_dpop
+
     def _interval_for_quota(self) -> timedelta:
         """Return the configured interval, stretched if the remaining quota is too low.
 

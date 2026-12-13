@@ -1006,6 +1006,8 @@ class ApiQuotaSensor(_DiapStashEntity, SensorEntity):
         return {
             "limit": self.coordinator.ratelimit.get("limit"),
             "resets_in_seconds": self.coordinator.ratelimit.get("reset"),
+            # "DPoP" once tokens are bound to HA's key, else "Bearer".
+            "auth": "DPoP" if self.coordinator.uses_dpop else "Bearer",
             "configured_interval_minutes": int(
                 self.coordinator.configured_interval.total_seconds() // 60
             ),
